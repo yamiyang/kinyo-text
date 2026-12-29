@@ -146,3 +146,25 @@ test('mixed styles and paragraphs restore the callers drawing state', () => {
   ]);
   assert.equal(c.font, '10px sans-serif');
 });
+
+test('a full line consumes one word separator without creating an empty row', () => {
+  const box = layout('hello world', 50);
+  assert.deepEqual(
+    box.lines.map((l) => [l.text, l.start, l.end]),
+    [
+      ['hello', 0, 5],
+      ['world', 6, 11],
+    ]
+  );
+  assert.equal(box.hitTest(0, 20), 6);
+  assert.equal(box.caretAt(5).x, 50);
+  assert.deepEqual(rows('a café', 50), ['a ', 'café']);
+});
+
+test('a click at a soft break can keep the caret on either visual line', () => {
+  const box = layout('甲乙丙丁', 20);
+  const i = box.hitTest(25, 5);
+  assert.equal(i, box.hitTest(0, 25));
+  assert.deepEqual(box.caretAt(i, box.rowAt(5)), { row: 0, x: 20, y: 0 });
+  assert.deepEqual(box.caretAt(i, box.rowAt(25)), { row: 1, x: 0, y: 20 });
+});

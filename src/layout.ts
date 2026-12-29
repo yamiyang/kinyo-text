@@ -72,7 +72,7 @@ export interface TextLine {
 }
 const opening = /^[（【「『《〈“‘〔［({\[]$/u;
 const closing = /^[，。、！？：；…）》〉】」』”’〕］,.:;!?)}\]]$/u;
-const word = /^[a-zA-Z0-9_@'./-]/;
+const word = /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Number}_@'./-]/u;
 function breakAt(chars: string[], start: number, limit: number, wrap: LayoutOptions['wrap']) {
   if (limit === chars.length || wrap === 'grapheme') return limit;
   for (let i = limit; i > start; i--) {
@@ -135,6 +135,18 @@ export function layoutText(source: string, options: LayoutOptions) {
       longest = Math.max(longest, size);
       y += lineHeight;
       at = b;
+      // When the word fits exactly, its separator is a soft break, like a newline.
+      // Keep source offsets intact without turning a single space into a blank line.
+      if (
+        wrap === 'word' &&
+        mask === undefined &&
+        at === limit &&
+        chars[at] === ' ' &&
+        chars[at + 1] &&
+        !/\s/.test(chars[at + 1]) &&
+        !/\s/.test(chars[at - 1])
+      )
+        at++;
     } while (at < chars.length);
   }
   let start = 0;
@@ -144,18 +156,23 @@ export function layoutText(source: string, options: LayoutOptions) {
     y += paragraphGap;
   }
   paragraph(source.slice(start), start);
+  const rowAt = (top: number) => fit(0, lines.length - 1, (i) => lines[i].y <= top);
   return {
     lines,
+    rowAt,
     width: longest,
     height: y,
     lineHeight,
-    caretAt(offset: number) {
-      const row = fit(0, lines.length - 1, (i) => lines[i].start <= offset);
+    /** A soft break has two visual positions for one UTF-16 offset. */
+    caretAt(offset: number, preferredRow?: number) {
+      const row =
+        preferredRow !== undefined && lines[preferredRow]?.end === offset
+          ? preferredRow
+          : fit(0, lines.length - 1, (i) => lines[i].start <= offset);
       return { row, x: lines[row].xAt(offset), y: lines[row].y };
     },
     hitTest(x: number, y: number) {
-      const row = fit(0, lines.length - 1, (i) => lines[i].y <= y);
-      return lines[row].indexAt(x);
+      return lines[rowAt(y)].indexAt(x);
     },
   };
 }
