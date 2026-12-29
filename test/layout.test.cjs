@@ -1,0 +1,148 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  layoutText,
+  graphemes,
+  ellipsize,
+  metrics,
+  clearMetrics,
+  brushLabel,
+  brushMeasure,
+  drawRuns,
+  drawParagraph,
+} = require('../dist');
+const measure = (s) => graphemes(s).length * 10;
+const layout = (source, width, opts = {}) => layoutText(source, { measure, width, ...opts });
+const rows = (s, w, opts) => layout(s, w, opts).lines.map((l) => l.text);
+
+test('keeps whole words and wraps long tokens without losing characters', () => {
+  assert.deepEqual(rows('one two', 50), ['one ', 'two']);
+  assert.deepEqual(rows('abcdefgh', 30), ['abc', 'def', 'gh']);
+  assert.deepEqual(rows('abcd', 0), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(rows('abc.defghi', 60, { wrap: 'code' }), ['abc.', 'defghi']);
+});
+test('moves Chinese opening and closing punctuation with adjacent characters', () => {
+  assert.deepEqual(rows('你好，世界', 20), ['你', '好，', '世界']);
+  assert.deepEqual(rows('看《新书》', 20), ['看', '《新', '书》']);
+});
+test('keeps blank lines and original CRLF offsets, including trailing newline', () => {
+  const box = layout('A\r\n\nB\n', 90, { lineHeight: 17, paragraphGap: 3 });
+  assert.deepEqual(
+    box.lines.map((l) => [l.start, l.end, l.y]),
+    [
+      [0, 1, 0],
+      [3, 3, 20],
+      [4, 5, 40],
+      [6, 6, 60],
+    ]
+  );
+  assert.equal(box.height, 77);
+  assert.equal(box.hitTest(9, 29), 3);
+  assert.deepEqual(box.caretAt(2), { row: 0, x: 10, y: 0 });
+});
+test('combining marks, flags and joined emoji have one caret stop each', () => {
+  const s = 'e\u0301👩🏾‍💻🇨🇳';
+  const box = layout(s, 20);
+  assert.deepEqual(
+    box.lines.map((l) => l.text),
+    ['e\u0301👩🏾‍💻', '🇨🇳']
+  );
+  assert.equal(box.hitTest(14, 0), 2);
+  assert.equal(box.hitTest(16, 0), s.length - 4);
+  assert.equal(box.hitTest(100, 200), s.length);
+  assert.equal(box.caretAt(3).x, 10);
+  assert.deepEqual(box.caretAt(s.length - 4), { row: 1, x: 0, y: 20 });
+});
+test('masked input preserves UTF-16 offsets without measuring the secret', () => {
+  const box = layout('👩‍🚀x', 15, {
+    mask: '•',
+    wrap: 'none',
+    measure: (s) => {
+      assert.match(s, /^•*$/);
+      return measure(s);
+    },
+  });
+  assert.equal(box.lines[0].text, '••');
+  assert.equal(box.hitTest(11, 0), 5);
+});
+test('ellipsis respects grapheme boundaries and the available width', () => {
+  assert.equal(ellipsize('👩‍🚀xy', 20, measure), '👩‍🚀…');
+  assert.equal(ellipsize('xy', 9, measure), '');
+  assert.equal(ellipsize('xy', 20, measure), 'xy');
+});
+test('advances use shaped prefixes, not sums of individual glyphs', () => {
+  const box = layout('AVA', 18, { measure: (s) => (s === 'AV' ? 17 : measure(s)) });
+  assert.equal(box.lines[0].width, 17);
+  assert.equal(box.lines[0].indexAt(14), 2);
+});
+function mock() {
+  const stack = [];
+  return {
+    font: '10px sans-serif',
+    calls: 0,
+    draws: [],
+    measureText(s) {
+      this.calls++;
+      return { width: (measure(s) * parseFloat(this.font)) / 10 };
+    },
+    save() {
+      stack.push({
+        font: this.font,
+        textAlign: this.textAlign,
+        textBaseline: this.textBaseline,
+        fillStyle: this.fillStyle,
+      });
+    },
+    restore() {
+      Object.assign(this, stack.pop());
+    },
+    fillText(...args) {
+      this.draws.push(args);
+    },
+  };
+}
+test('metrics are bounded, font-specific, per context and invalidatable', () => {
+  const c = mock(),
+    other = mock();
+  metrics(c, 'X');
+  metrics(c, 'X');
+  metrics(other, 'X');
+  assert.equal(c.calls, 1);
+  assert.equal(other.calls, 1);
+  c.font = '20px serif';
+  assert.equal(metrics(c, 'X').width, 20);
+  clearMetrics(c);
+  metrics(c, 'X');
+  assert.equal(c.calls, 3);
+  for (let i = 0; i < 1024; i++) metrics(c, String(i));
+  metrics(c, 'X');
+  assert.equal(c.calls, 1028);
+});
+test('brush labels use logical pixels and never squeeze text with maxWidth', () => {
+  const ctx = mock(),
+    b = { ctx };
+  assert.equal(brushMeasure(b, 2, '10pr serif')('ab'), 20);
+  assert.equal(brushLabel(b, 2, 'abc', [5, 9, 20], { font: '10pr serif' }), 20);
+  assert.deepEqual(ctx.draws, [['a…', 10, 18]]);
+  assert.equal(ctx.font, '10px sans-serif');
+});
+test('mixed styles and paragraphs restore the callers drawing state', () => {
+  const c = mock();
+  drawRuns(
+    c,
+    [
+      { text: 'a', font: '20px serif', gap: 5 },
+      { text: 'b', dy: 2 },
+    ],
+    1,
+    4
+  );
+  drawParagraph(c, layout('xy', 10), 0, 30);
+  assert.deepEqual(c.draws, [
+    ['a', 1, 4],
+    ['b', 26, 6],
+    ['x', 0, 40],
+    ['y', 0, 60],
+  ]);
+  assert.equal(c.font, '10px sans-serif');
+});
