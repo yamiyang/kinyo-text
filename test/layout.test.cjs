@@ -168,3 +168,27 @@ test('a click at a soft break can keep the caret on either visual line', () => {
   assert.deepEqual(box.caretAt(i, box.rowAt(5)), { row: 0, x: 20, y: 0 });
   assert.deepEqual(box.caretAt(i, box.rowAt(25)), { row: 1, x: 0, y: 20 });
 });
+
+test('a complete unconstrained brush label can share a scaled run with the renderer', () => {
+  const ctx = mock();
+  const labels = [];
+  const brush = {
+    ctx,
+    paintLabel: (run) => {
+      labels.push(run);
+      return 37;
+    },
+  };
+  const style = { font: '12pr monospace', fillStyle: '#fedcba', textAlign: 'center', textBaseline: 'middle' };
+  assert.equal(brushLabel(brush, 2, 'Hi', [3, 7], style), 18.5);
+  assert.equal(labels[0].font, '24px monospace');
+  assert.deepEqual([labels[0].x, labels[0].y, labels[0].value], [6, 14, 'Hi']);
+  clearMetrics();
+  brushLabel(brush, 1, 'Hi', [3, 7], style);
+  assert.notEqual(labels[0].epoch, labels[1].epoch);
+  assert.equal(labels[1].font, '12px monospace');
+  brushLabel(brush, 1, 'Hi', [3, 7, 24], style);
+  brushLabel(brush, 1, 'Hi', [3, 7], { ...style, globalAlpha: 0.7 });
+  assert.equal(labels.length, 2);
+  assert.equal(ctx.draws.length, 2);
+});

@@ -11,8 +11,10 @@ type Typography = {
   textRendering?: string;
   lang?: string;
 };
+let epoch = 0;
 let caches = new WeakMap<Context, Map<string, TextMetrics>>();
 export function clearMetrics(context?: Context) {
+  epoch++;
   if (context) caches.delete(context);
   else caches = new WeakMap();
 }
@@ -97,6 +99,16 @@ export function drawParagraph(c: Context, layout: ReturnType<typeof layoutText>,
 // A Muser brush uses backing-store coordinates; public widths and positions are logical.
 interface Brush {
   readonly ctx: Context;
+  paintLabel?(label: {
+    value: string;
+    x: number;
+    y: number;
+    font: string;
+    color: string;
+    align: CanvasTextAlign;
+    baseline: CanvasTextBaseline;
+    epoch: number;
+  }): number;
 }
 interface Style {
   font?: string;
@@ -105,8 +117,12 @@ interface Style {
   textAlign?: CanvasTextAlign;
   globalAlpha?: number;
 }
+let lastFont: { font: string; ratio: number; scaled: string } | undefined;
 function scaledFont(font: string, ratio: number) {
-  return font.replace(/([\d.]+)pr\b/g, (_, n) => Number(n) * ratio + 'px');
+  if (lastFont && lastFont.font === font && lastFont.ratio === ratio) return lastFont.scaled;
+  const scaled = font.replace(/([\d.]+)pr\b/g, (_, n) => Number(n) * ratio + 'px');
+  lastFont = { font, ratio, scaled };
+  return scaled;
 }
 
 export function brushMeasure(brush: Brush, ratio: number, font: string): Measure {
@@ -130,6 +146,28 @@ export function brushLabel(
   [x, y, width]: readonly [number, number, number?],
   style: Style = {}
 ) {
+  if (
+    width === undefined &&
+    brush.paintLabel &&
+    style.font &&
+    typeof style.fillStyle === 'string' &&
+    style.textAlign &&
+    style.textBaseline &&
+    style.globalAlpha === undefined
+  ) {
+    return (
+      brush.paintLabel({
+        value,
+        x: x * ratio,
+        y: y * ratio,
+        font: scaledFont(style.font, ratio),
+        color: style.fillStyle,
+        align: style.textAlign,
+        baseline: style.textBaseline,
+        epoch,
+      }) / ratio
+    );
+  }
   const c = brush.ctx;
   c.save();
   try {
@@ -138,9 +176,13 @@ export function brushLabel(
     if (style.textAlign) c.textAlign = style.textAlign;
     if (style.textBaseline) c.textBaseline = style.textBaseline;
     if (style.globalAlpha !== undefined) c.globalAlpha = style.globalAlpha;
-    return (
-      drawText(c, value, x * ratio, y * ratio, width === undefined ? undefined : width * ratio).width / ratio
-    );
+    // A label without a width constraint needs no fitting pass. Measure it
+    // once without constructing a full typography key for each surface.
+    if (width === undefined) {
+      if (value) c.fillText(value, x * ratio, y * ratio);
+      return c.measureText(value).width / ratio;
+    }
+    return drawText(c, value, x * ratio, y * ratio, width * ratio).width / ratio;
   } finally {
     c.restore();
   }
