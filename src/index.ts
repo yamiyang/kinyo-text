@@ -99,6 +99,16 @@ export function drawParagraph(c: Context, layout: ReturnType<typeof layoutText>,
 // A Muser brush uses backing-store coordinates; public widths and positions are logical.
 interface Brush {
   readonly ctx: Context;
+  paintTextRun?(
+    value: string,
+    x: number,
+    y: number,
+    font: string,
+    color: string,
+    align: CanvasTextAlign,
+    baseline: CanvasTextBaseline,
+    epoch: number
+  ): number;
   paintLabel?(label: {
     value: string;
     x: number;
@@ -155,6 +165,20 @@ export function brushLabel(
     style.textBaseline &&
     style.globalAlpha === undefined
   ) {
+    if (brush.paintTextRun) {
+      return (
+        brush.paintTextRun(
+          value,
+          x * ratio,
+          y * ratio,
+          scaledFont(style.font, ratio),
+          style.fillStyle,
+          style.textAlign,
+          style.textBaseline,
+          epoch
+        ) / ratio
+      );
+    }
     return (
       brush.paintLabel({
         value,

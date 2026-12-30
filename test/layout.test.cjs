@@ -192,3 +192,34 @@ test('a complete unconstrained brush label can share a scaled run with the rende
   assert.equal(labels.length, 2);
   assert.equal(ctx.draws.length, 2);
 });
+
+test('primitive label commands preserve backing coordinates, font epochs and legacy fallback', () => {
+  const ctx = mock();
+  const runs = [];
+  let legacy = 0;
+  const brush = {
+    ctx,
+    paintLabel() {
+      legacy++;
+      return 50;
+    },
+    paintTextRun(...args) {
+      runs.push(args);
+      return 37;
+    },
+  };
+  const style = { font: '12pr monospace', fillStyle: '#125fed', textAlign: 'center', textBaseline: 'middle' };
+  assert.equal(brushLabel(brush, 2, '文字', [3, 7], style), 18.5);
+  assert.deepEqual(runs[0].slice(0, 7), ['文字', 6, 14, '24px monospace', '#125fed', 'center', 'middle']);
+  clearMetrics();
+  brushLabel(brush, 1, '文字', [3, 7], style);
+  assert.notEqual(runs[0][7], runs[1][7]);
+  brushLabel(brush, 1, '文字', [3, 7, 30], style);
+  brushLabel(brush, 1, '文字', [3, 7], { ...style, globalAlpha: 0.6 });
+  assert.equal(ctx.draws.length, 2);
+  assert.equal(runs.length, 2);
+  assert.equal(legacy, 0);
+  delete brush.paintTextRun;
+  assert.equal(brushLabel(brush, 2, '文字', [3, 7], style), 25);
+  assert.equal(legacy, 1);
+});
