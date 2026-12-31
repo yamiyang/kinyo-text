@@ -1,12 +1,13 @@
 export type Measure = (text: string) => number;
-const segmenter =
-  typeof Intl.Segmenter === 'function'
-    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
-    : undefined;
+const Segmenter = typeof Intl.Segmenter === 'function' ? Intl.Segmenter : undefined;
+let segmenter: Intl.Segmenter | undefined;
 
 export function graphemes(text: string): string[] {
   if (/^[\x20-\x7e]*$/.test(text)) return text.split('');
-  if (segmenter) return Array.from(segmenter.segment(text), (item) => item.segment);
+  if (Segmenter) {
+    segmenter ??= new Segmenter(undefined, { granularity: 'grapheme' });
+    return Array.from(segmenter.segment(text), (item) => item.segment);
+  }
   // Older engines: keep combining marks, common emoji sequences and flags together.
   const result: string[] = [];
   for (const ch of text) {
