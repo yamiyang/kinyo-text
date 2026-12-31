@@ -96,7 +96,7 @@ export function drawParagraph(c: Context, layout: ReturnType<typeof layoutText>,
   }
 }
 
-// A Muser brush uses backing-store coordinates; public widths and positions are logical.
+// A Motmot brush uses backing-store coordinates; public widths and positions are logical.
 interface Brush {
   readonly ctx: Context;
   paintTextRun?(

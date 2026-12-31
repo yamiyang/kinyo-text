@@ -16,7 +16,7 @@ test('simple runs need no Unicode segmentation, complex clusters share one segme
     const measure = (value) => value.length;
     assert.deepEqual(graphemes('90'), ['9', '0']);
     assert.equal(ellipsize('天气', 10, measure), '天气');
-    assert.equal(layoutText('Muser 42', { measure, width: 20 }).lines.length, 1);
+    assert.equal(layoutText('Motmot 42', { measure, width: 20 }).lines.length, 1);
     assert.equal(created, 0);
     assert.deepEqual(graphemes('桂林👩🏽‍💻'), ['桂', '林', '👩🏽‍💻']);
     assert.deepEqual(graphemes('a\u0301\r\n'), ['a\u0301', '\r\n']);
